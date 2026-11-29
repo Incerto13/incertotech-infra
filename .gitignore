@@ -2,6 +2,7 @@
 .DS_Store
 /homepage
 /portfolio
+/research
 
 # sensitive
 .conf*
@@ -20,8 +21,13 @@
 # large local media (Project Storm screen recordings), not for git
 /Screen-Recording GIFs/
 
-# k8s secrets: only SOPS-encrypted *.enc.env are committed for staging/prod;
-# decrypted copies (made just-in-time) must never be. Local dev values are plain.
+# k8s secrets: only SOPS-encrypted *.enc.env are committed; decrypted copies
+# (made just-in-time by `make secrets-decrypt` / start-local-k8s.sh) must never be.
+# Local: django-blog.env and node-ecommerce.env are plain dummy values that are
+# already tracked (an ignore rule doesn't untrack them). Any NEW local .env is
+# ignored, so a decrypted local secret can't be committed by accident; add a
+# genuinely plain one with `git add -f`.
 /k8s/overlays/staging/secrets/*.env
 /k8s/overlays/prod/secrets/*.env
+/k8s/overlays/local/secrets/*.env
 !/k8s/overlays/*/secrets/*.enc.env

@@ -17,7 +17,13 @@ creation_rules:
   - path_regex: overlays/(staging|prod)/secrets/.*\.enc\.env$
     age: age1uylde43sju329kvfz9j8z9wywwwrspgxzpf0cukrwnjr057vy32qctpky2
 
-  # Local development secrets are committed in plain text (dummy values that
-  # only ever run on minikube): encrypt no values.
+  # Local secrets that hold real credentials (e.g. golang-citibike-agent's
+  # Cloudflare token, which minikube uses for real answers) are encrypted like
+  # staging/prod. Must come before the plain-text rule below: first match wins.
+  - path_regex: overlays/local/secrets/.*\.enc\.env$
+    age: age1uylde43sju329kvfz9j8z9wywwwrspgxzpf0cukrwnjr057vy32qctpky2
+
+  # Other local development secrets are committed in plain text (dummy values
+  # that only ever run on minikube): encrypt no values.
   - path_regex: overlays/local/secrets/.*\.env$
     encrypted_regex: "^$"

@@ -44,36 +44,66 @@ local-k8s-start: local-k8s-up              ## create cluster, build images, depl
 local-k8s-start-quick: local-k8s-up        ## redeploy without rebuilding images
 	bin/start-local-k8s.sh --skip-build
 
+# Local SOPS secrets (*.enc.env) are decrypted just for the build, then removed.
 local-k8s-apply: _ensure-local-ctx         ## kubectl apply -k overlays/local
-	$(KCB) apply --server-side --force-conflicts -k k8s/overlays/local
+	@$(MAKE) -s secrets-decrypt env=local; \
+	$(KCB) apply --server-side --force-conflicts -k k8s/overlays/local; rc=$$?; \
+	$(MAKE) -s secrets-clean env=local; exit $$rc
 
 local-k8s-diff: _ensure-local-ctx          ## show what apply would change
-	$(KCB) diff -k k8s/overlays/local || true
+	@$(MAKE) -s secrets-decrypt env=local; \
+	$(KCB) diff -k k8s/overlays/local; \
+	$(MAKE) -s secrets-clean env=local; true
 
 local-k8s-render:           ## print rendered manifests for an overlay (env=local|staging|prod)
 	@e=$(or $(env),local); \
-	if [ "$$e" != local ]; then $(MAKE) -s secrets-decrypt env=$$e; fi; \
+	$(MAKE) -s secrets-decrypt env=$$e; \
 	kustomize build k8s/overlays/$$e; rc=$$?; \
-	if [ "$$e" != local ]; then $(MAKE) -s secrets-clean env=$$e; fi; exit $$rc
+	$(MAKE) -s secrets-clean env=$$e; exit $$rc
 
 # ── SOPS secrets (staging/prod) ─────────────────────────────────────────────
 # Encrypted files: k8s/overlays/<env>/secrets/<app>.enc.env, age key at
 # ~/.config/sops/age/incertotech-keys.txt (not keys.txt = modern-age, not techneip-keys.txt).
 SOPS := SOPS_AGE_KEY_FILE=$(HOME)/.config/sops/age/incertotech-keys.txt sops
 
+# env must name an overlay with SOPS rules (k8s/.sops.yaml): local, staging or
+# prod. "production" is the terraform root's name, not the overlay's, so catch it
+# here instead of letting sops fail with "no matching creation rules found".
+define CHECK_SECRETS_ENV
+	@case "$(env)" in \
+	  local|staging|prod) ;; \
+	  production) echo "env is 'prod', not 'production' (the overlay is k8s/overlays/prod)." >&2; exit 1 ;; \
+	  *) echo "usage: make $@ env=local|staging|prod$(if $(filter secrets-edit,$@), app=<app>,)" >&2; exit 1 ;; \
+	esac
+endef
+
 secrets-edit:               ## edit encrypted secrets in $$EDITOR: make secrets-edit env=staging app=django-blog
-	@[ -n "$(env)" ] && [ -n "$(app)" ] || (echo "usage: make secrets-edit env=staging|prod app=node-ecommerce|django-blog" && exit 1)
+	$(CHECK_SECRETS_ENV)
+	@[ -n "$(app)" ] || (echo "usage: make secrets-edit env=local|staging|prod app=<app>" >&2 && exit 1)
+	@f=k8s/overlays/$(env)/secrets/$(app).enc.env; \
+	if [ -f "$$f" ] && ! grep -q '^sops_' "$$f"; then \
+	  echo "$$f exists but is NOT encrypted (no sops metadata): its values are plain text." >&2; \
+	  echo "Encrypt it in place first, then run this again:" >&2; \
+	  echo "  cd k8s && sops encrypt --input-type dotenv --output-type dotenv --in-place overlays/$(env)/secrets/$(app).enc.env" >&2; \
+	  exit 1; \
+	fi
 	cd k8s && $(SOPS) edit --input-type dotenv --output-type dotenv overlays/$(env)/secrets/$(app).enc.env
 
-secrets-decrypt:            ## write plaintext secrets/*.env (gitignored) for env=staging|prod
-	@[ -n "$(env)" ] || (echo "usage: make secrets-decrypt env=staging|prod" && exit 1)
+secrets-decrypt:            ## write plaintext secrets/*.env (gitignored) for env=local|staging|prod
+	$(CHECK_SECRETS_ENV)
 	@for enc in k8s/overlays/$(env)/secrets/*.enc.env; do \
-		$(SOPS) decrypt --input-type dotenv --output-type dotenv "$$enc" > "$${enc%.enc.env}.env"; \
+		[ -e "$$enc" ] || continue; \
+		(umask 077 && $(SOPS) decrypt --input-type dotenv --output-type dotenv "$$enc" > "$${enc%.enc.env}.env"); \
 	done
 
-secrets-clean:              ## remove decrypted plaintext secrets for env=staging|prod
-	@[ -n "$(env)" ] || (echo "usage: make secrets-clean env=staging|prod" && exit 1)
-	@find k8s/overlays/$(env)/secrets -name '*.env' ! -name '*.enc.env' -delete
+# Deletes only the decrypted copy of each *.enc.env. Never a blanket "every
+# .env": local's django-blog.env and node-ecommerce.env are committed files.
+secrets-clean:              ## remove decrypted plaintext secrets for env=local|staging|prod
+	$(CHECK_SECRETS_ENV)
+	@for enc in k8s/overlays/$(env)/secrets/*.enc.env; do \
+		[ -e "$$enc" ] || continue; \
+		rm -f "$${enc%.enc.env}.env"; \
+	done
 
 local-k8s-status: _ensure-local-ctx
 	$(KC) get pods,svc,ingressroute,middleware,pvc
@@ -91,7 +121,7 @@ local-k8s-restart: _ensure-local-ctx       ## make local-k8s-restart svc=react-t
 # index-no-links.html (and css/, img/, vendor/), never index.html directly.
 local-k8s-homepage: _ensure-local-ctx      ## rebuild the homepage image and roll its pod
 	@set -a; . k8s/overlays/local/build.env; set +a; \
-	for v in REACT_COURSE_ADMIN_URL REACT_ELECTORAL_MAP_URL REACT_TO_DO_URL NEST_TO_DO_API_URL NEST_BLOG_API_URL NEST_COURSE_ADMIN_API_URL NODE_ECOMMERCE_URL DJANGO_BLOG_URL; do \
+	for v in REACT_COURSE_ADMIN_URL REACT_ELECTORAL_MAP_URL REACT_TO_DO_URL NEST_TO_DO_API_URL NEST_BLOG_API_URL NEST_COURSE_ADMIN_API_URL NODE_ECOMMERCE_URL DJANGO_BLOG_URL GOLANG_CITIBIKE_AGENT_URL FASTAPI_RESTAURANT_AGENT_URL ANGULAR_PREMIER_LEAGUE_URL; do \
 		eval "echo $$v=\$$$$v"; \
 	done > homepage/.env
 	@cd homepage && bash expand-homepage-links.sh index-no-links.html index.html >/dev/null

@@ -45,7 +45,7 @@ docker info >/dev/null 2>&1 || fail "Docker is not running"
 HAS_MKCERT=false; command -v mkcert >/dev/null 2>&1 && HAS_MKCERT=true
 $HAS_MKCERT && ok "mkcert (HTTPS enabled)" || warn "mkcert not found — TLS secret will be skipped (brew install mkcert)"
 [ -d "$ROOT/homepage" ] || fail "$ROOT/homepage not found — clone the homepage repo first"
-for app in react-to-do react-electoral-map react-course-admin nest-blog-api node-ecommerce django-blog; do
+for app in react-to-do react-electoral-map react-course-admin nest-blog-api node-ecommerce django-blog golang-citibike-agent fastapi-restaurant-agent go-angular-premier-league-agent; do
   [ -d "$APPS/$app" ] || fail "$APPS/$app not found — clone the app repo into portfolio/ first (same as run-docker.dev.sh expects)"
 done
 
@@ -103,7 +103,7 @@ else
   printf "REACT_APP_TO_DO_SERVER_URL=%s" "$REACT_APP_TO_DO_SERVER_URL" > "$APPS/react-to-do/web/.env"
   printf "REACT_APP_COURSE_ADMIN_SERVER_URL=%s" "$REACT_APP_COURSE_ADMIN_SERVER_URL" > "$APPS/react-course-admin/web/.env"
   {
-    for v in REACT_COURSE_ADMIN_URL REACT_ELECTORAL_MAP_URL REACT_TO_DO_URL NEST_TO_DO_API_URL NEST_BLOG_API_URL NEST_COURSE_ADMIN_API_URL NODE_ECOMMERCE_URL DJANGO_BLOG_URL; do
+    for v in REACT_COURSE_ADMIN_URL REACT_ELECTORAL_MAP_URL REACT_TO_DO_URL NEST_TO_DO_API_URL NEST_BLOG_API_URL NEST_COURSE_ADMIN_API_URL NODE_ECOMMERCE_URL DJANGO_BLOG_URL GOLANG_CITIBIKE_AGENT_URL FASTAPI_RESTAURANT_AGENT_URL ANGULAR_PREMIER_LEAGUE_URL; do
       echo "$v=${!v}"
     done
   } > "$ROOT/homepage/.env"
@@ -115,10 +115,19 @@ else
   # excluded — the app repos have no .dockerignore, and host node_modules would
   # otherwise be uploaded and copied over the image's own `npm install`.
   eval "$(minikube -p "$PROFILE" docker-env)"
-  build_image() {  # name  context-dir  dockerfile-relative-to-context
-    local name=$1 ctx=$2 df=$3
+  build_image() {  # name  context-dir  dockerfile-relative-to-context  [keep-env]
+    local name=$1 ctx=$2 df=$3 keep_env=${4:-}
+    # .env files stay out of the build context (they can hold secrets), except
+    # for the React web apps: Create React App reads REACT_APP_* from the .env
+    # written above at build time, and without it the API URL is "undefined".
+    local excludes=(--exclude='node_modules' --exclude='.git' --exclude='*.md')
+    [ "$keep_env" = keep-env ] || excludes+=(--exclude='.env')
     info "building $name:local  ($ctx / $df)"
-    tar -C "$ctx" --exclude='node_modules' --exclude='.git' --exclude='*.md' --exclude='.env' -cf - . \
+    # No macOS metadata in the tar: COPYFILE_DISABLE stops AppleDouble "._name"
+    # files (a Go //go:embed *.sql would pick them up), and --no-xattrs /
+    # --no-mac-metadata stop pax xattr headers, which make Docker 29 read stdin
+    # as a Dockerfile ("ambiguous Dockerfile source: both stdin and flag...").
+    COPYFILE_DISABLE=1 tar -C "$ctx" --no-xattrs --no-mac-metadata "${excludes[@]}" -cf - . \
       | docker build -q -f "$df" -t "$name:local" - >/dev/null
     ok "$name:local"
   }
@@ -126,21 +135,42 @@ else
   build_image react-electoral-map          "$APPS/react-electoral-map"        Dockerfile
   build_image react-to-do_postgres         "$APPS/react-to-do/server"         docker/postgres/Dockerfile
   build_image react-to-do_server           "$APPS/react-to-do/server"         docker/server/Dockerfile
-  build_image react-to-do_web              "$APPS/react-to-do/web"            docker/Dockerfile
+  build_image react-to-do_web              "$APPS/react-to-do/web"            docker/Dockerfile keep-env
   build_image react-course-admin_postgres  "$APPS/react-course-admin/server"  docker/postgres/Dockerfile
   build_image react-course-admin_server    "$APPS/react-course-admin/server"  docker/server/Dockerfile
-  build_image react-course-admin_web       "$APPS/react-course-admin/web"     docker/Dockerfile
+  build_image react-course-admin_web       "$APPS/react-course-admin/web"     docker/Dockerfile keep-env
   build_image nest-blog-api_postgres       "$APPS/nest-blog-api"              docker/postgres/Dockerfile
   build_image nest-blog-api_server         "$APPS/nest-blog-api"              docker/server/Dockerfile
   build_image node-ecommerce               "$APPS/node-ecommerce/web"         Dockerfile
   build_image django-blog                  "$APPS/django-blog/web"            Dockerfile
+  build_image golang-citibike-agent        "$APPS/golang-citibike-agent"     Dockerfile
+  build_image fastapi-restaurant-agent     "$APPS/fastapi-restaurant-agent"  Dockerfile
+  build_image golang-premier-league-api    "$APPS/go-angular-premier-league-agent/api"  Dockerfile
+  build_image angular-premier-league       "$APPS/go-angular-premier-league-agent/web"  Dockerfile
   eval "$(minikube -p "$PROFILE" docker-env --unset)"
   ok "all images built"
 fi
 
 # ── 5. deploy ───────────────────────────────────────────────────────────────
 header "5/7 Deploy (kustomize overlays/local)"
+# Local SOPS secrets (secrets/*.enc.env, e.g. golang-citibike-agent's Cloudflare
+# token) are decrypted next to themselves for the build, then removed, even if
+# apply fails. The decrypted *.env copies are gitignored.
+decrypted=()
+cleanup_secrets() { [ ${#decrypted[@]} -eq 0 ] || rm -f "${decrypted[@]}"; }
+trap cleanup_secrets EXIT
+for enc in "$OVERLAY"/secrets/*.enc.env; do
+  [ -e "$enc" ] || continue
+  command -v sops >/dev/null || fail "sops is needed to decrypt $enc (brew install sops)"
+  plain="${enc%.enc.env}.env"
+  decrypted+=("$plain")
+  (umask 077 && SOPS_AGE_KEY_FILE="$HOME/.config/sops/age/incertotech-keys.txt" \
+    sops decrypt --input-type dotenv --output-type dotenv "$enc" > "$plain") \
+    || fail "could not decrypt $enc (is ~/.config/sops/age/incertotech-keys.txt there?)"
+done
+[ ${#decrypted[@]} -eq 0 ] || ok "decrypted ${#decrypted[@]} local secret file(s)"
 $KC apply --server-side --force-conflicts -k "$OVERLAY" >/dev/null
+cleanup_secrets; decrypted=()
 ok "manifests applied"
 # Images are rebuilt under the same :local tags, which Kubernetes can't detect as
 # a change, so restart the deployments to pick up freshly built images.
@@ -158,12 +188,16 @@ $KC -n "$NAMESPACE" get pods
 
 # ── 7. host access ──────────────────────────────────────────────────────────
 header "7/7 Reaching it from your browser"
-HOSTS="incertotech.local react-to-do.incertotech.local react-electoral-map.incertotech.local react-course-admin.incertotech.local nest-to-do-api.incertotech.local nest-blog-api.incertotech.local nest-course-admin-api.incertotech.local"
-if grep -q "incertotech.local" /etc/hosts 2>/dev/null; then
-  ok "/etc/hosts already has incertotech.local entries"
+HOSTS="incertotech.local react-to-do.incertotech.local react-electoral-map.incertotech.local react-course-admin.incertotech.local nest-to-do-api.incertotech.local nest-blog-api.incertotech.local nest-course-admin-api.incertotech.local node-ecommerce.incertotech.local django-blog.incertotech.local golang-citibike-agent.incertotech.local fastapi-restaurant-agent.incertotech.local golang-premier-league-api.incertotech.local angular-premier-league.incertotech.local"
+missing=""
+for h in $HOSTS; do
+  grep -qE "^[^#]*[[:space:]]$h([[:space:]]|\$)" /etc/hosts 2>/dev/null || missing="$missing $h"
+done
+if [ -z "$missing" ]; then
+  ok "/etc/hosts has every incertotech.local hostname"
 else
-  warn "add the hostnames to /etc/hosts (one-time):"
-  echo "    sudo sh -c 'echo \"127.0.0.1 $HOSTS\" >> /etc/hosts'"
+  warn "add the missing hostnames to /etc/hosts (one-time):"
+  echo "    sudo sh -c 'echo \"127.0.0.1$missing\" >> /etc/hosts'"
 fi
 echo ""
 echo "  Then, in a separate terminal (needs sudo, keeps running):"
