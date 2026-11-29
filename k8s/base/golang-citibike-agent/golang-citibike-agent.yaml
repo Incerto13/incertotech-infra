@@ -1,0 +1,59 @@
+# golang-citibike-agent ("Citi Bike Buddy"): one Go binary on :8081 serving the
+# page, /ask, /mcp and /healthz. No database: the station data lives in memory.
+# Env vars come from golang-citibike-agent-secrets, generated per overlay from
+# k8s/overlays/<env>/secrets/golang-citibike-agent.env.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: golang-citibike-agent
+spec:
+  replicas: 1            # the rate limiter lives in this pod's memory
+  strategy:
+    type: Recreate       # a rollout never runs two copies at once
+  selector:
+    matchLabels:
+      app: golang-citibike-agent
+  template:
+    metadata:
+      labels:
+        app: golang-citibike-agent
+    spec:
+      containers:
+      - name: web
+        image: golang-citibike-agent
+        envFrom:
+        - secretRef:
+            name: golang-citibike-agent-secrets
+        ports:
+        - containerPort: 8081
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8081
+          initialDelaySeconds: 2
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8081
+          initialDelaySeconds: 10
+          periodSeconds: 15
+        resources:
+          requests:
+            memory: "32Mi"
+            cpu: "10m"
+          limits:
+            memory: "128Mi"
+            cpu: "500m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: golang-citibike-agent
+spec:
+  selector:
+    app: golang-citibike-agent
+  ports:
+  - name: web
+    port: 8081
+    targetPort: 8081

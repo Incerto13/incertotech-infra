@@ -18,6 +18,8 @@ resources:
   - nest-blog-api/nest-blog-api.yaml
   - node-ecommerce/node-ecommerce.yaml
   - django-blog/django-blog.yaml
+  - golang-citibike-agent/golang-citibike-agent.yaml
+  - fastapi-restaurant-agent/fastapi-restaurant-agent.yaml
 
 # Demo catalogue for node-ecommerce, imported once into an empty MongoDB by the
 # pod's seed init container. Copied from portfolio/node-ecommerce/mongo-seed/.

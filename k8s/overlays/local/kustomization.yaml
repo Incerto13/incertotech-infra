@@ -10,6 +10,7 @@ namespace: incertotech-local
 resources:
   - namespace.yaml
   - ../../base
+  - ../../base/premier-league   # local only for now; see its kustomization.yaml
   - traefik-middlewares.yaml
   - ingressroute.yaml
 
@@ -38,6 +39,14 @@ images:
     newTag: local
   - name: django-blog
     newTag: local
+  - name: golang-citibike-agent
+    newTag: local
+  - name: fastapi-restaurant-agent
+    newTag: local
+  - name: golang-premier-league-api
+    newTag: local
+  - name: angular-premier-league
+    newTag: local
 
 # No imagePullPolicy patch: the base sets none, so Kubernetes defaults to
 # IfNotPresent for the :local tags, which only exist inside minikube's docker
@@ -55,3 +64,12 @@ secretGenerator:
   - name: django-blog-secrets
     envs:
       - secrets/django-blog.env
+  - name: golang-citibike-agent-secrets
+    envs:
+      - secrets/golang-citibike-agent.env
+  - name: fastapi-restaurant-agent-secrets
+    envs:
+      - secrets/fastapi-restaurant-agent.env
+  - name: golang-premier-league-api-secrets
+    envs:
+      - secrets/golang-premier-league-api.env

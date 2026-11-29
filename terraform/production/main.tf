@@ -76,6 +76,10 @@ locals {
     "nest-course-admin-api.incertotech.com",
     "node-ecommerce.incertotech.com",
     "django-blog.incertotech.com",
+    "fastapi-restaurant-agent.incertotech.com",
+    "golang-citibike-agent.incertotech.com",
+    "golang-premier-league-api.incertotech.com",
+    "angular-premier-league.incertotech.com",
   ]
 }
 

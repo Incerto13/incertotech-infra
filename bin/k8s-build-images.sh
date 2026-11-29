@@ -40,7 +40,7 @@ WORK="$(cd "$WORK" && pwd)"
 
 # ── 1. sources ──────────────────────────────────────────────────────────────
 declare -A SHA
-for repo in homepage react-to-do react-electoral-map react-course-admin nest-blog-api node-ecommerce django-blog; do
+for repo in homepage react-to-do react-electoral-map react-course-admin nest-blog-api node-ecommerce django-blog fastapi-restaurant-agent golang-citibike-agent go-angular-premier-league-agent; do
   rm -rf "${WORK:?}/$repo"
   git clone --quiet --depth 1 --branch "$BRANCH" "https://github.com/Incerto13/$repo.git" "$WORK/$repo"
   SHA[$repo]=$(git -C "$WORK/$repo" rev-parse --short=7 HEAD)
@@ -54,7 +54,7 @@ source "$OVERLAY/build.env"
 set +a
 printf "REACT_APP_TO_DO_SERVER_URL=%s" "$REACT_APP_TO_DO_SERVER_URL" > "$WORK/react-to-do/web/.env"
 printf "REACT_APP_COURSE_ADMIN_SERVER_URL=%s" "$REACT_APP_COURSE_ADMIN_SERVER_URL" > "$WORK/react-course-admin/web/.env"
-for v in REACT_COURSE_ADMIN_URL REACT_ELECTORAL_MAP_URL REACT_TO_DO_URL NEST_TO_DO_API_URL NEST_BLOG_API_URL NEST_COURSE_ADMIN_API_URL NODE_ECOMMERCE_URL DJANGO_BLOG_URL; do
+for v in REACT_COURSE_ADMIN_URL REACT_ELECTORAL_MAP_URL REACT_TO_DO_URL NEST_TO_DO_API_URL NEST_BLOG_API_URL NEST_COURSE_ADMIN_API_URL NODE_ECOMMERCE_URL DJANGO_BLOG_URL GOLANG_CITIBIKE_AGENT_URL FASTAPI_RESTAURANT_AGENT_URL ANGULAR_PREMIER_LEAGUE_URL; do
   echo "$v=${!v}"
 done > "$WORK/homepage/.env"
 ( cd "$WORK/homepage" && bash expand-homepage-links.sh index-no-links.html index.html >/dev/null )
@@ -74,6 +74,10 @@ IMAGES=(
   "nest-blog-api_server         nest-blog-api       .        docker/server/Dockerfile"
   "node-ecommerce               node-ecommerce      web      Dockerfile"
   "django-blog                  django-blog         web      Dockerfile"
+  "fastapi-restaurant-agent     fastapi-restaurant-agent .     Dockerfile"
+  "golang-citibike-agent        golang-citibike-agent .        Dockerfile"
+  "golang-premier-league-api    go-angular-premier-league-agent api  Dockerfile"
+  "angular-premier-league       go-angular-premier-league-agent web  Dockerfile"
 )
 
 cd "$OVERLAY"

@@ -1,0 +1,112 @@
+# golang-premier-league-api — ONE pod: Postgres as a native sidecar + the Go API
+# (tables at /api/..., the agent at /api/ask, MCP at /mcp, docs at /, /healthz)
+# with the ingester running inside it. Source: portfolio/go-angular-premier-league-agent/api.
+# The API applies its goose migrations at startup, then syncs every SYNC_EVERY.
+# Env vars come from golang-premier-league-api-secrets, generated per overlay
+# from k8s/overlays/<env>/secrets/golang-premier-league-api.env.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: golang-premier-league-api
+spec:
+  replicas: 1            # Postgres lives in this pod: one pod, one database, one ingester
+  strategy:
+    type: Recreate       # the old pod (and its Postgres) stops before the new one starts
+  selector:
+    matchLabels:
+      app: golang-premier-league-api
+  template:
+    metadata:
+      labels:
+        app: golang-premier-league-api
+    spec:
+      initContainers:
+      - name: postgres
+        image: postgres:17-alpine
+        restartPolicy: Always          # native sidecar
+        env:
+        - name: POSTGRES_DB
+          value: pl
+        - name: POSTGRES_USER
+          value: pl
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: golang-premier-league-api-secrets
+              key: POSTGRES_PASSWORD
+        - name: PGDATA
+          value: /var/lib/postgresql/data/pgdata   # subdir: volume roots can hold lost+found
+        ports:
+        - containerPort: 5432
+        startupProbe:
+          exec:
+            command: ["pg_isready", "-U", "pl", "-d", "pl"]
+          periodSeconds: 2
+          failureThreshold: 60
+        livenessProbe:
+          exec:
+            command: ["pg_isready", "-U", "pl", "-d", "pl"]
+          periodSeconds: 20
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib/postgresql/data
+        resources:
+          requests:
+            memory: "48Mi"
+            cpu: "25m"
+          limits:
+            memory: "192Mi"
+            cpu: "500m"
+      containers:
+      - name: api
+        image: golang-premier-league-api
+        envFrom:
+        - secretRef:
+            name: golang-premier-league-api-secrets
+        ports:
+        - containerPort: 8083
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8083
+          initialDelaySeconds: 2
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8083
+          initialDelaySeconds: 10
+          periodSeconds: 15
+        resources:
+          requests:
+            memory: "32Mi"
+            cpu: "10m"
+          limits:
+            memory: "128Mi"
+            cpu: "500m"
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: golang-premier-league-api-postgres-data
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: golang-premier-league-api-postgres-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: golang-premier-league-api
+spec:
+  selector:
+    app: golang-premier-league-api
+  ports:
+  - name: api
+    port: 8083
+    targetPort: 8083

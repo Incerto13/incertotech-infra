@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# go-angular-premier-league-agent: the Go API (with the agent and /mcp) and the
+# Angular app. Kept out of ../kustomization.yaml on purpose: only overlays that
+# list `- ../../base/premier-league` deploy it (local, staging and prod all do).
+# Each also needs its images:, secretGenerator and host rules.
+
+resources:
+  - golang-premier-league-api.yaml
+  - angular-premier-league.yaml
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: incertotech
+    includeSelectors: false

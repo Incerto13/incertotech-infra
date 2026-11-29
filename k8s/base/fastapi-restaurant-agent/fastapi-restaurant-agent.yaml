@@ -1,0 +1,59 @@
+# fastapi-restaurant-agent ("Should I eat here?"): one uvicorn process on :8082
+# serving the page, /ask, /mcp and /healthz. No database: every tool call reads
+# NYC Open Data live. Env vars come from fastapi-restaurant-agent-secrets,
+# generated per overlay from k8s/overlays/<env>/secrets/fastapi-restaurant-agent.env.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fastapi-restaurant-agent
+spec:
+  replicas: 1            # the rate limiter lives in this pod's memory
+  strategy:
+    type: Recreate       # a rollout never runs two copies at once
+  selector:
+    matchLabels:
+      app: fastapi-restaurant-agent
+  template:
+    metadata:
+      labels:
+        app: fastapi-restaurant-agent
+    spec:
+      containers:
+      - name: web
+        image: fastapi-restaurant-agent
+        envFrom:
+        - secretRef:
+            name: fastapi-restaurant-agent-secrets
+        ports:
+        - containerPort: 8082
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8082
+          initialDelaySeconds: 3
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8082
+          initialDelaySeconds: 15
+          periodSeconds: 15
+        resources:
+          requests:
+            memory: "96Mi"
+            cpu: "20m"
+          limits:
+            memory: "256Mi"
+            cpu: "500m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fastapi-restaurant-agent
+spec:
+  selector:
+    app: fastapi-restaurant-agent
+  ports:
+  - name: web
+    port: 8082
+    targetPort: 8082

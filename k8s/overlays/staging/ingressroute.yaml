@@ -111,3 +111,32 @@ spec:
       services:
         - name: django-blog
           port: 8000
+
+    # fastapi-restaurant-agent ("Should I eat here?"): uvicorn on :8082
+    - kind: Rule
+      match: Host(`fastapi-restaurant-agent.staging.incertotech.com`)
+      services:
+        - name: fastapi-restaurant-agent
+          port: 8082
+
+    # golang-citibike-agent ("Citi Bike Buddy"): one Go binary on :8081
+    - kind: Rule
+      match: Host(`golang-citibike-agent.staging.incertotech.com`)
+      services:
+        - name: golang-citibike-agent
+          port: 8081
+
+    # golang-premier-league-api: Go API on :8083 (docs at /, tables at /api/...,
+    # the agent at /api/ask, MCP at /mcp)
+    - kind: Rule
+      match: Host(`golang-premier-league-api.staging.incertotech.com`)
+      services:
+        - name: golang-premier-league-api
+          port: 8083
+
+    # angular-premier-league: Angular build served by nginx on :80
+    - kind: Rule
+      match: Host(`angular-premier-league.staging.incertotech.com`)
+      services:
+        - name: angular-premier-league
+          port: 80

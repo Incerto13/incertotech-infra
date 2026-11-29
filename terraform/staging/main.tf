@@ -83,6 +83,10 @@ module "edge" {
     "nest-course-admin-api.staging.incertotech.com",
     "node-ecommerce.staging.incertotech.com",
     "django-blog.staging.incertotech.com",
+    "fastapi-restaurant-agent.staging.incertotech.com",
+    "golang-citibike-agent.staging.incertotech.com",
+    "golang-premier-league-api.staging.incertotech.com",
+    "angular-premier-league.staging.incertotech.com",
   ]
 }
 
