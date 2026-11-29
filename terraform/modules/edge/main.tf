@@ -28,19 +28,38 @@ locals {
 
 # ───────────────────────────── certificate ─────────────────────────────
 # ACM for CloudFront must live in us-east-1, which is also our only region.
+#
+# Two names, whatever the number of hosts: the apex and a wildcard one level
+# below it (*.incertotech.com, *.staging.incertotech.com). Listing every host
+# ran into ACM's "Domain names per ACM certificate" quota (L-FB94F0B0, 10), and
+# replaced the certificate each time an app was added. A wildcard's usual risk,
+# one leaked key for every subdomain, doesn't apply: ACM never exports the key.
+# Every host must be exactly one label below the apex (a wildcard covers one
+# level only); the check below fails the plan if one isn't.
 
 resource "aws_acm_certificate" "this" {
   domain_name               = local.apex
-  subject_alternative_names = slice(var.hosts, 1, length(var.hosts))
+  subject_alternative_names = ["*.${local.apex}"]
   validation_method         = "DNS"
 
   lifecycle {
     create_before_destroy = true
+
+    precondition {
+      condition = alltrue([
+        for h in slice(var.hosts, 1, length(var.hosts)) :
+        endswith(h, ".${local.apex}") && !strcontains(trimsuffix(h, ".${local.apex}"), ".")
+      ])
+      error_message = "Every host after the first must be exactly one label below ${local.apex}, or the *.${local.apex} certificate won't cover it."
+    }
   }
 
   tags = { Name = "incertotech-${var.env}" }
 }
 
+# ACM validates "x" and "*.x" with the same CNAME, so the wildcard's entry is
+# skipped rather than written twice. Keyed by domain name, so the apex's record
+# keeps its state address from when every host was on the certificate.
 resource "aws_route53_record" "acm_validation" {
   for_each = {
     for dvo in aws_acm_certificate.this.domain_validation_options :
@@ -48,7 +67,7 @@ resource "aws_route53_record" "acm_validation" {
       name   = dvo.resource_record_name
       record = dvo.resource_record_value
       type   = dvo.resource_record_type
-    }
+    } if !startswith(dvo.domain_name, "*.")
   }
 
   zone_id         = var.zone_id
@@ -73,7 +92,10 @@ data "aws_cloudfront_cache_policy" "caching_disabled" {
 }
 
 data "aws_cloudfront_origin_request_policy" "all_viewer" {
-  name = "Managed-AllViewer"
+  # Everything the viewer sent, plus CloudFront's own headers. The agents
+  # (golang-citibike-agent, fastapi-restaurant-agent) read
+  # CloudFront-Viewer-Address to rate-limit by visitor IP.
+  name = "Managed-AllViewerAndCloudFrontHeaders-2022-06"
 }
 
 resource "aws_cloudfront_distribution" "this" {

@@ -4,7 +4,7 @@ variable "env" {
 }
 
 variable "hosts" {
-  description = "All public hostnames for this environment. The first is the certificate's primary name."
+  description = "All public hostnames for this environment (CloudFront aliases and DNS records). The first is the apex; the rest must be one label below it, covered by the certificate's *.<apex> name."
   type        = list(string)
 
   validation {

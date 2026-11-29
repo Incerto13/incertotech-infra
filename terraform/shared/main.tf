@@ -175,7 +175,14 @@ resource "aws_instance" "k3s" {
   }
 
   metadata_options {
-    http_tokens = "required" # IMDSv2 only
+    http_endpoint = "enabled"
+    http_tokens   = "required" # IMDSv2 only
+    # 1 = only processes on the host itself (SSM agent, the deploy script, k3s)
+    # can reach the instance metadata service. A pod is one network hop
+    # further away, so it can't fetch this node's IAM role credentials, which
+    # can read the deploy-artifacts bucket (rendered manifests, Secrets
+    # included). AL2023's default is 2, which lets every pod in.
+    http_put_response_hop_limit = 1
   }
 
   lifecycle {
